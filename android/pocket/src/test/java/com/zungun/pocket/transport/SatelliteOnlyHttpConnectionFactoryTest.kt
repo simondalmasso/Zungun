@@ -16,6 +16,24 @@ class SatelliteOnlyHttpConnectionFactoryTest {
     }
 
     @Test
+    fun rejectsNonHttpsUrlBeforeSelectingAnyNetwork() {
+        var providerCalls = 0
+        val factory = SatelliteOnlyHttpConnectionFactory(
+            SatelliteNetworkConnectionProvider {
+                providerCalls += 1
+                null
+            }
+        )
+
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            factory.open(URL("http://example.invalid/messages"))
+        }
+
+        assertEquals("SATELLITE_TRANSPORT_REQUIRES_HTTPS", failure.message)
+        assertEquals(0, providerCalls)
+    }
+
+    @Test
     fun missingSatelliteNetworkFailsBeforeOpeningAnyConnection() {
         var providerCalls = 0
         val factory = SatelliteOnlyHttpConnectionFactory(
