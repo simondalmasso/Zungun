@@ -47,7 +47,7 @@ class HttpReceiverCapabilityClient : ReceiverCapabilityClient {
         val loopback = uri.host in setOf("127.0.0.1", "localhost", "10.0.2.2", "::1")
         require(uri.scheme == "https" || configuration.allowCleartextLoopback && loopback) { "TLS_REQUIRED" }
         val suffix = base?.let { "?baseSha256=" + URLEncoder.encode(it, "UTF-8") } ?: ""
-        val connection = URL(configuration.endpointUrl.trimEnd('/') + "/api/v1/capabilities" + suffix).openConnection() as HttpURLConnection
+        val connection = configuration.openConnection(URL(configuration.endpointUrl.trimEnd('/') + "/api/v1/capabilities" + suffix))
         try {
             connection.requestMethod = "GET"; connection.connectTimeout = configuration.connectTimeoutMs; connection.readTimeout = configuration.readTimeoutMs
             connection.instanceFollowRedirects = false; connection.setRequestProperty("authorization", "Bearer ${configuration.credentialProvider.bearerToken()}"); connection.setRequestProperty("accept", "application/json")
