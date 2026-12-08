@@ -110,14 +110,12 @@ class SatelliteNetworkMonitor(context: Context) : SatelliteNetworkConnectionProv
         try {
             connectivity.registerNetworkCallback(request, callback)
         } catch (_: SecurityException) {
-            onChanged(
-                SatelliteRouteSnapshot(
-                    apiLevel = Build.VERSION.SDK_INT,
-                    satelliteTransportPresent = false,
-                    observedAtMillis = System.currentTimeMillis(),
-                    providerDataEntitlement = ProviderDataEntitlement.UNKNOWN
-                )
-            )
+            onChanged(unavailableSnapshot())
+            return AutoCloseable { }
+        } catch (_: IllegalArgumentException) {
+            // Some OEM/framework combinations can reject an unsupported NTN
+            // capability/request. Treat that as unavailable; never fall back.
+            onChanged(unavailableSnapshot())
             return AutoCloseable { }
         }
 
@@ -125,6 +123,13 @@ class SatelliteNetworkMonitor(context: Context) : SatelliteNetworkConnectionProv
             runCatching { connectivity.unregisterNetworkCallback(callback) }
         }
     }
+
+    private fun unavailableSnapshot() = SatelliteRouteSnapshot(
+        apiLevel = Build.VERSION.SDK_INT,
+        satelliteTransportPresent = false,
+        observedAtMillis = System.currentTimeMillis(),
+        providerDataEntitlement = ProviderDataEntitlement.UNKNOWN
+    )
 
     private fun snapshotFor(
         network: Network,
