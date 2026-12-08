@@ -7,11 +7,25 @@ import com.zungun.runtime.link.DeferredTransferAdapter
 import com.zungun.runtime.link.LinkPrefetchAdapter
 import com.zungun.runtime.link.RuntimeTransportCapability
 import com.zungun.runtime.receipt.VerificationKey
+import java.net.HttpURLConnection
+import java.net.URL
 
 fun interface CredentialProvider { suspend fun bearerToken(): String }
 fun interface VerificationKeyResolver { suspend fun resolve(keyId: String): VerificationKey? }
 
-data class ReceiverConfiguration(val endpointUrl:String,val receiverId:String,val credentialProvider:CredentialProvider,val verificationKeyResolver:VerificationKeyResolver?=null,val connectTimeoutMs:Int=10_000,val readTimeoutMs:Int=20_000,val allowCleartextLoopback:Boolean=false)
+data class ReceiverConfiguration(
+    val endpointUrl: String,
+    val receiverId: String,
+    val credentialProvider: CredentialProvider,
+    val verificationKeyResolver: VerificationKeyResolver? = null,
+    val connectTimeoutMs: Int = 10_000,
+    val readTimeoutMs: Int = 20_000,
+    val allowCleartextLoopback: Boolean = false,
+    val httpConnectionFactory: ((URL) -> HttpURLConnection)? = null,
+) {
+    fun openConnection(url: URL): HttpURLConnection =
+        httpConnectionFactory?.invoke(url) ?: (url.openConnection() as HttpURLConnection)
+}
 
 interface DeliveryDependencyProvider {
     fun database(context:Context):ZungunDatabase = ZungunDatabase.open(context)
