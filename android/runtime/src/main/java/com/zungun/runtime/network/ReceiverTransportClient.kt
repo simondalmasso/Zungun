@@ -248,7 +248,7 @@ class HttpReceiverTransportClient : ReceiverTransportClient {
         body: String?,
         configuration: ReceiverConfiguration,
     ): HttpResponse {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = configuration.openConnection(URL(url))
         try {
             connection.requestMethod = method
             connection.connectTimeout = configuration.connectTimeoutMs
