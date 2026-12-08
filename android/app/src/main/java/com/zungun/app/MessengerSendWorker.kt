@@ -6,9 +6,10 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.NoRouteToHostException
 
 class MessengerSendWorker(context:Context,params:WorkerParameters):CoroutineWorker(context,params){
-    override suspend fun doWork():Result=withContext(Dispatchers.IO){val id=inputData.getString("messageId")?:return@withContext Result.failure();val sessions=SecureSessionStore(applicationContext);if(sessions.token()==null)return@withContext Result.failure(workDataOf("error" to "NO_SESSION"));val store=MessageStore(applicationContext);val m=store.get(id)?:return@withContext Result.failure();val api=ApiClient(sessions)
+    override suspend fun doWork():Result=withContext(Dispatchers.IO){val id=inputData.getString("messageId")?:return@withContext Result.failure();val app=applicationContext as ZungunApplication;val sessions=app.sessions;if(sessions.token()==null)return@withContext Result.failure(workDataOf("error" to "NO_SESSION"));val store=MessageStore(applicationContext);val m=store.get(id)?:return@withContext Result.failure();val api=app.api
         try{
             if(m.state=="UNKNOWN"){
                 val reconciliation=api.message(m.conversationId,m.messageId)
@@ -23,6 +24,9 @@ class MessengerSendWorker(context:Context,params:WorkerParameters):CoroutineWork
                 r.status in 400..499->{store.setState(id,"CONFLICT",runCatching{r.json().optString("error")}.getOrNull());Result.failure()}
                 else->{store.setState(id,"UNKNOWN","HTTP_${r.status}");Result.retry()}
             }
+        }catch(e:NoRouteToHostException){
+            if(m.state!="UNKNOWN")store.setState(id,"QUEUED",e.message?: "SATELLITE_NETWORK_UNAVAILABLE")
+            Result.retry()
         }catch(e:java.io.IOException){store.setState(id,"UNKNOWN",e.javaClass.simpleName);Result.retry()}
     }
 }
