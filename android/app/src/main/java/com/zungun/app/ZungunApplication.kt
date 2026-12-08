@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.zungun.runtime.delivery.SemanticRevalidator
 import com.zungun.runtime.link.LinkNetworkWakeRegistry
+import com.zungun.runtime.link.RuntimeTransportCapability
 import com.zungun.pocket.transport.SatelliteNetworkMonitor
 import com.zungun.pocket.transport.SatelliteOnlyHttpConnectionFactory
 import com.zungun.runtime.network.*
@@ -24,6 +25,19 @@ class ZungunApplication:Application(){
     }
     fun installRuntime(){if(sessions.token()==null)return;DeliveryRuntimeRegistry.install(object:DeliveryDependencyProvider{
         override fun receiverConfiguration(context:Context)=ReceiverConfiguration(endpointUrl=sessions.endpoint,receiverId="zungun-cloudflare-order083",credentialProvider=CredentialProvider{sessions.token()?:error("NO_SESSION")},httpConnectionFactory=satelliteHttpConnectionFactory::open)
+        override fun transportCapabilities(context:Context)=listOf(
+            RuntimeTransportCapability(
+                adapterId="http",
+                available=true,
+                reachabilityClass="SATELLITE_IP",
+                maxPayloadBytes=null,
+                supportsDurableReceipt=true,
+                supportsReceiverQuery=true,
+                supportsResume=false,
+                supportsNetworkBinding=true,
+                duplex="FULL"
+            )
+        )
         override fun semanticRevalidator(context:Context)=SemanticRevalidator{operation->runCatching{val p=JSONObject(String(operation.payload));require(p.getString("kind")=="ZUNGUN_FIELD_ACTION_V1");require(p.getInt("expectedRevision")>=1);require(operation.expiresAtMs>System.currentTimeMillis())}}
     });LinkNetworkWakeRegistry.ensure(this)}
 }
