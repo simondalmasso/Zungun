@@ -1,7 +1,7 @@
 # Global 5G-NTN / direct-to-device landscape for Zungun Android
 
-**Research snapshot:** 2026-12-08  
-**Scope:** public Android app networking, 3GPP/ITU satellite radio standards, device entitlement, carrier deployments, and regional authorization.  
+**Research snapshot:** 2026-12-08
+**Scope:** public Android app networking, 3GPP/ITU satellite radio standards, device entitlement, carrier deployments, and regional authorization.
 **Conclusion:** a globally standardized satellite radio access family exists; a universal app-layer chat protocol or universal third-party Android satellite API does not.
 
 ## Executive finding
