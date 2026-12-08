@@ -6,6 +6,10 @@ The native Android app is now being changed to use **satellite IP only**. This i
 
 The PWA at `/chat` remains an ordinary HTTPS web client and is **not satellite-only**. SMS over terrestrial cellular, SMS-over-satellite exposed through the dialer/messaging stack, Wi-Fi to a satellite terminal, GPS/GNSS, Wi-Fi Direct and local radio are distinct transports and are not accepted as the app's satellite bearer.
 
+## Full research record
+
+See [Global 5G-NTN / direct-to-device landscape for Zungun Android](../research/2026-12-08-5g-ntn-android-protocol-landscape.md) for the international standards, regional deployments, regulatory findings and multilingual source review.
+
 ## Standards and Android API boundary
 
 There is no universal app-layer satellite chat protocol that any third-party Android app can use across every carrier and handset.
