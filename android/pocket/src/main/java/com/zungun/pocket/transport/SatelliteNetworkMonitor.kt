@@ -75,11 +75,10 @@ class SatelliteNetworkMonitor(context: Context) : SatelliteNetworkConnectionProv
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addTransportType(NetworkCapabilities.TRANSPORT_SATELLITE)
 
-        // API 36 adds capability 37 by default. Remove it so constrained NTN
-        // networks are eligible; retain the literal for compileSdk 35 builds.
-        if (Build.VERSION.SDK_INT >= 36) {
-            requestBuilder.removeCapability(NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)
-        }
+        // Capability 37 is introduced through Android 15 U Extensions 16 /
+        // Android 16. Removing an unknown capability on older supported builds
+        // is harmless; on newer builds it admits bandwidth-constrained NTN.
+        requestBuilder.removeCapability(NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)
         val request = requestBuilder.build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
