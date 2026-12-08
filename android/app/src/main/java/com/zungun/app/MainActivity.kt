@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.zungun.runtime.delivery.CriticalOperationRuntime
 import com.zungun.runtime.link.*
@@ -14,21 +15,29 @@ import com.zungun.runtime.model.OperationPolicy
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.net.NoRouteToHostException
 
 class MainActivity : ComponentActivity() {
+    private companion object { const val SATELLITE_CHAT_POLL_INTERVAL_MS = 60_000L }
     private lateinit var app: ZungunApplication
     private lateinit var container: LinearLayout
     private var messagesJob: Job? = null
     private var selectedConversation: String? = null
+    private var satelliteStatusView: TextView? = null
+    private var satelliteObservation: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = application as ZungunApplication
         renderShell()
+        updateSatelliteStatus(app.satelliteNetworkMonitor.currentSnapshot())
+        satelliteObservation = app.satelliteNetworkMonitor.observe { updateSatelliteStatus(it) }
     }
 
     override fun onDestroy() {
         messagesJob?.cancel()
+        satelliteObservation?.close()
+        satelliteObservation = null
         super.onDestroy()
     }
 
@@ -57,7 +66,15 @@ class MainActivity : ComponentActivity() {
         nav.addView(navButton("Field") { renderField() })
         nav.addView(navButton("Messages") { renderMessages() })
         nav.addView(navButton("Account") { renderAccount() })
+        val satelliteStatus = TextView(this).apply {
+            text = "SATÉLITE EXCLUSIVO · buscando red IP satelital"
+            textSize = 12f
+            setTextColor(mutedColor())
+            setPadding(0, dp(2), 0, dp(10))
+        }
+        satelliteStatusView = satelliteStatus
         root.addView(title)
+        root.addView(satelliteStatus)
         root.addView(nav)
 
         val scroll = ScrollView(this)
@@ -70,6 +87,26 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         if (app.sessions.identity() == null) renderAccount() else renderField()
     }
+
+    private fun updateSatelliteStatus(snapshot: com.zungun.pocket.transport.SatelliteRouteSnapshot) {
+        runOnUiThread {
+            val view = satelliteStatusView ?: return@runOnUiThread
+            if (snapshot.satelliteTransportPresent) {
+                view.text = "RED IP SATELITAL DETECTADA · sin confirmar entrega del operador/backend"
+                view.setTextColor(textColor())
+            } else {
+                view.text = "SATÉLITE EXCLUSIVO · sin red IP satelital; no se usa Wi-Fi ni red móvil"
+                view.setTextColor(mutedColor())
+            }
+        }
+    }
+
+    private fun userFacingNetworkError(error: Throwable): String =
+        if (error is NoRouteToHostException && error.message == "SATELLITE_NETWORK_UNAVAILABLE") {
+            "No hay una red IP satelital disponible. No se envió el mensaje y no se usó una red terrestre."
+        } else {
+            error.message ?: "Error de comunicación"
+        }
 
     private fun header(kicker: String, title: String, subtitle: String) {
         container.removeAllViews()
@@ -111,7 +148,7 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) { app.api.createIdentity(value) }
                         app.installRuntime()
                         renderAccount()
-                    } catch (e: Exception) { error.text = e.message }
+                    } catch (e: Exception) { error.text = userFacingNetworkError(e) }
                     finally { create.isEnabled = true }
                 }
             }
@@ -141,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     if (items.length() == 0) list.addView(card("No assignments", "Control can assign work using your pairing code."))
                     for (i in 0 until items.length()) list.addView(workCard(items.getJSONObject(i), ::load))
                 } catch (e: Exception) {
-                    list.removeAllViews(); list.addView(card("Could not refresh", e.message ?: "Network error"))
+                    list.removeAllViews(); list.addView(card("Could not refresh", userFacingNetworkError(e)))
                 } finally { refresh.isEnabled = true }
             }
         }
@@ -225,13 +262,13 @@ class MainActivity : ComponentActivity() {
                 }
                 Toast.makeText(this@MainActivity, "Saved on device · ${operationId.take(16)}…", Toast.LENGTH_LONG).show()
                 delay(1200); reload()
-            } catch (e: Exception) { Toast.makeText(this@MainActivity, e.message ?: "Could not save", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) { Toast.makeText(this@MainActivity, userFacingNetworkError(e), Toast.LENGTH_LONG).show() }
         }
     }
 
     private fun renderMessages() {
         messagesJob?.cancel()
-        header("Messages", "One-to-one text", "Sent is durable server acceptance. Delivered requires a persisted recipient ACK. No read receipt or presence.")
+        header("Messages", "Satellite-only text", "No Wi-Fi or cellular fallback. Messages remain queued without a satellite IP bearer; delivery may be delayed.")
         if (app.sessions.identity() == null) { container.addView(card("Create an identity first", "Open Account to start.")); return }
         val client = MessengerClient(this)
         val pair = EditText(this).apply { hint = "Pairing code"; maxLines = 1; minHeight = dp(48) }
@@ -255,7 +292,7 @@ class MainActivity : ComponentActivity() {
         start.setOnClickListener {
             lifecycleScope.launch {
                 try { selectedConversation = client.createConversation(pair.text.toString()); pair.text.clear(); drawConversations(); selectedConversation?.let { drawThread(client, thread, it) } }
-                catch (e: Exception) { Toast.makeText(this@MainActivity, e.message, Toast.LENGTH_LONG).show() }
+                catch (e: Exception) { Toast.makeText(this@MainActivity, userFacingNetworkError(e), Toast.LENGTH_LONG).show() }
             }
         }
         send.setOnClickListener {
@@ -269,7 +306,7 @@ class MainActivity : ComponentActivity() {
         }
         messagesJob = lifecycleScope.launch {
             drawConversations()
-            while (isActive) { selectedConversation?.let { runCatching { drawThread(client, thread, it) } }; delay(5_000) }
+            while (isActive) { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) { selectedConversation?.let { runCatching { drawThread(client, thread, it) } } }; delay(SATELLITE_CHAT_POLL_INTERVAL_MS) }
         }
     }
 
