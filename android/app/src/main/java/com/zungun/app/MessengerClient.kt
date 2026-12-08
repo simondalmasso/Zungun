@@ -8,7 +8,11 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class MessengerClient(private val context:Context){private val sessions=SecureSessionStore(context);private val api=ApiClient(sessions);private val store=MessageStore(context)
+class MessengerClient(private val context:Context){
+    private val app=context.applicationContext as ZungunApplication
+    private val sessions=app.sessions
+    private val api=app.api
+    private val store=MessageStore(context)
     suspend fun refreshConversations()=withContext(Dispatchers.IO){val remote=api.conversations();for(i in 0 until remote.length()){val c=remote.getJSONObject(i);val p=c.getJSONObject("peer");store.upsertConversation(c.getString("conversationId"),p.getString("displayName"),p.getString("pairingCode"),p.getString("userId"))};store.conversations()}
     suspend fun createConversation(code:String)=withContext(Dispatchers.IO){val c=api.createConversation(code);val p=c.getJSONObject("peer");store.upsertConversation(c.getString("conversationId"),p.getString("displayName"),p.getString("pairingCode"),p.getString("userId"));c.getString("conversationId")}
     suspend fun send(conversationId:String,body:String):String=withContext(Dispatchers.IO){require(body.length in 1..2000);val me=sessions.identity()?:error("NO_IDENTITY");val id="msg_${UUID.randomUUID()}";store.queue(id,conversationId,me.userId,body,System.currentTimeMillis());schedule(id);id}

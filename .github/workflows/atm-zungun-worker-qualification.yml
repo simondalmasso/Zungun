@@ -82,8 +82,8 @@ jobs:
           sdkmanager="$sdkroot/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null || true
           "$sdkmanager" platform-tools 'platforms;android-35' 'build-tools;35.0.0'
-          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :runtime:testDebugUnitTest --tests com.zungun.runtime.link.LinkPlannerGoldenTest
-          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :runtime:assembleDebug
+          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :pocket:testDebugUnitTest :runtime:testDebugUnitTest :app:testDebugUnitTest
+          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :pocket:assembleDebug :runtime:assembleDebug :app:assembleDebug
       - name: Zero authority declaration
         run: |
           test "${{ github.event.repository.private }}" = "false"

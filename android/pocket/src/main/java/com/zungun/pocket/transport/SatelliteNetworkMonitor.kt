@@ -12,9 +12,32 @@ import android.os.Build
  * Provider data entitlement is a separate verified input and is never inferred
  * from GPS, cellular transport, or Internet validation.
  */
-class SatelliteNetworkMonitor(context: Context) {
+class SatelliteNetworkMonitor(context: Context) : SatelliteNetworkConnectionProvider {
+    private companion object {
+        const val NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED = 37
+    }
+
     private val connectivity =
         context.applicationContext.getSystemService(ConnectivityManager::class.java)
+
+    override fun currentSatelliteNetwork(): SatelliteNetworkConnection? {
+        if (Build.VERSION.SDK_INT < SatelliteOnlyRoutePolicy.MIN_SATELLITE_TRANSPORT_API) {
+            return null
+        }
+
+        for (network in connectivity.allNetworks) {
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)) continue
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+
+            return SatelliteNetworkConnection { url ->
+                val connection = network.openConnection(url)
+                connection as? java.net.HttpURLConnection
+                    ?: throw java.io.IOException("SATELLITE_HTTP_CONNECTION_UNAVAILABLE")
+            }
+        }
+        return null
+    }
 
     fun currentSnapshot(
         entitlement: ProviderDataEntitlement = ProviderDataEntitlement.UNKNOWN,
@@ -29,10 +52,7 @@ class SatelliteNetworkMonitor(context: Context) {
             )
         }
 
-        val present = connectivity.allNetworks.any { network ->
-            connectivity.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true
-        }
+        val present = currentSatelliteNetwork() != null
 
         return SatelliteRouteSnapshot(
             apiLevel = Build.VERSION.SDK_INT,
@@ -51,9 +71,15 @@ class SatelliteNetworkMonitor(context: Context) {
             return AutoCloseable { }
         }
 
-        val request = NetworkRequest.Builder()
+        val requestBuilder = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addTransportType(NetworkCapabilities.TRANSPORT_SATELLITE)
-            .build()
+
+        // Capability 37 is introduced through Android 15 U Extensions 16 /
+        // Android 16. Removing an unknown capability on older supported builds
+        // is harmless; on newer builds it admits bandwidth-constrained NTN.
+        requestBuilder.removeCapability(NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)
+        val request = requestBuilder.build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -68,7 +94,8 @@ class SatelliteNetworkMonitor(context: Context) {
                     SatelliteRouteSnapshot(
                         apiLevel = Build.VERSION.SDK_INT,
                         satelliteTransportPresent = networkCapabilities
-                            .hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE),
+                            .hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) &&
+                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
                         observedAtMillis = System.currentTimeMillis(),
                         providerDataEntitlement = entitlement
                     )
@@ -83,14 +110,12 @@ class SatelliteNetworkMonitor(context: Context) {
         try {
             connectivity.registerNetworkCallback(request, callback)
         } catch (_: SecurityException) {
-            onChanged(
-                SatelliteRouteSnapshot(
-                    apiLevel = Build.VERSION.SDK_INT,
-                    satelliteTransportPresent = false,
-                    observedAtMillis = System.currentTimeMillis(),
-                    providerDataEntitlement = ProviderDataEntitlement.UNKNOWN
-                )
-            )
+            onChanged(unavailableSnapshot())
+            return AutoCloseable { }
+        } catch (_: IllegalArgumentException) {
+            // Some OEM/framework combinations can reject an unsupported NTN
+            // capability/request. Treat that as unavailable; never fall back.
+            onChanged(unavailableSnapshot())
             return AutoCloseable { }
         }
 
@@ -98,6 +123,13 @@ class SatelliteNetworkMonitor(context: Context) {
             runCatching { connectivity.unregisterNetworkCallback(callback) }
         }
     }
+
+    private fun unavailableSnapshot() = SatelliteRouteSnapshot(
+        apiLevel = Build.VERSION.SDK_INT,
+        satelliteTransportPresent = false,
+        observedAtMillis = System.currentTimeMillis(),
+        providerDataEntitlement = ProviderDataEntitlement.UNKNOWN
+    )
 
     private fun snapshotFor(
         network: Network,
@@ -107,7 +139,8 @@ class SatelliteNetworkMonitor(context: Context) {
         return SatelliteRouteSnapshot(
             apiLevel = Build.VERSION.SDK_INT,
             satelliteTransportPresent =
-                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true,
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
             observedAtMillis = System.currentTimeMillis(),
             providerDataEntitlement = entitlement
         )
