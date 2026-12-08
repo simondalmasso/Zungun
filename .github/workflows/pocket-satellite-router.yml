@@ -49,4 +49,5 @@ jobs:
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :pocket:testDebugUnitTest :pocket:assembleDebug
+          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :pocket:testDebugUnitTest :runtime:testDebugUnitTest :app:testDebugUnitTest
+          android/gradle/bootstrap-gradle.sh -p android --no-daemon --stacktrace :pocket:assembleDebug :runtime:assembleDebug :app:assembleDebug
