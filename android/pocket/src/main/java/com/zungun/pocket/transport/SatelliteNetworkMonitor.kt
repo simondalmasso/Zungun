@@ -12,9 +12,32 @@ import android.os.Build
  * Provider data entitlement is a separate verified input and is never inferred
  * from GPS, cellular transport, or Internet validation.
  */
-class SatelliteNetworkMonitor(context: Context) {
+class SatelliteNetworkMonitor(context: Context) : SatelliteNetworkConnectionProvider {
+    private companion object {
+        const val NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED = 37
+    }
+
     private val connectivity =
         context.applicationContext.getSystemService(ConnectivityManager::class.java)
+
+    override fun currentSatelliteNetwork(): SatelliteNetworkConnection? {
+        if (Build.VERSION.SDK_INT < SatelliteOnlyRoutePolicy.MIN_SATELLITE_TRANSPORT_API) {
+            return null
+        }
+
+        for (network in connectivity.allNetworks) {
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)) continue
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+
+            return SatelliteNetworkConnection { url ->
+                val connection = network.openConnection(url)
+                connection as? java.net.HttpURLConnection
+                    ?: throw java.io.IOException("SATELLITE_HTTP_CONNECTION_UNAVAILABLE")
+            }
+        }
+        return null
+    }
 
     fun currentSnapshot(
         entitlement: ProviderDataEntitlement = ProviderDataEntitlement.UNKNOWN,
@@ -29,10 +52,7 @@ class SatelliteNetworkMonitor(context: Context) {
             )
         }
 
-        val present = connectivity.allNetworks.any { network ->
-            connectivity.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true
-        }
+        val present = currentSatelliteNetwork() != null
 
         return SatelliteRouteSnapshot(
             apiLevel = Build.VERSION.SDK_INT,
@@ -51,9 +71,16 @@ class SatelliteNetworkMonitor(context: Context) {
             return AutoCloseable { }
         }
 
-        val request = NetworkRequest.Builder()
+        val requestBuilder = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addTransportType(NetworkCapabilities.TRANSPORT_SATELLITE)
-            .build()
+
+        // API 36 adds capability 37 by default. Remove it so constrained NTN
+        // networks are eligible; retain the literal for compileSdk 35 builds.
+        if (Build.VERSION.SDK_INT >= 36) {
+            requestBuilder.removeCapability(NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)
+        }
+        val request = requestBuilder.build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -68,7 +95,8 @@ class SatelliteNetworkMonitor(context: Context) {
                     SatelliteRouteSnapshot(
                         apiLevel = Build.VERSION.SDK_INT,
                         satelliteTransportPresent = networkCapabilities
-                            .hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE),
+                            .hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) &&
+                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
                         observedAtMillis = System.currentTimeMillis(),
                         providerDataEntitlement = entitlement
                     )
@@ -107,7 +135,8 @@ class SatelliteNetworkMonitor(context: Context) {
         return SatelliteRouteSnapshot(
             apiLevel = Build.VERSION.SDK_INT,
             satelliteTransportPresent =
-                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true,
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) == true &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
             observedAtMillis = System.currentTimeMillis(),
             providerDataEntitlement = entitlement
         )
